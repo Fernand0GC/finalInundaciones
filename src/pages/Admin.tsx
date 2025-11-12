@@ -67,12 +67,7 @@ export function Admin() {
     navigate("/login")
   }
   
-  const handleSaveConfig = () => {
-    setSerialConfig(port, parseInt(baudRate))
-    setStatus("Configuración guardada exitosamente")
-    setTimeout(() => setStatus(""), 3000)
-  }
-  
+
   const handleConnect = async () => {
     if (!port) {
       setStatus('Por favor selecciona un puerto COM')

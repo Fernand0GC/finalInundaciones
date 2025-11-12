@@ -6,9 +6,10 @@ import { DistanceChart } from "@/components/DistanceChart"
 import { DailyHistoryTable } from "@/components/DailyHistoryTable"
 import { Activity } from "lucide-react"
 import { useFloodStore } from "@/store/useFloodStore"
-
+import { useaudio } from "@/hooks/useaudio"
 export function Dashboard() {
   const isConnected = useFloodStore((state) => state.isConnected)
+  useaudio()
   
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-blue-100 p-6">

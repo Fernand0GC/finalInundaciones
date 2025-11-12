@@ -50,9 +50,9 @@ async function listSerialPorts() {
 function calculateRiskLevel(distance) {
   // Adjust these thresholds based on actual sensor installation
   // Lower distance = higher water level = higher risk
-  if (distance < 50) {
+  if (distance < 5) {
     return 'danger'
-  } else if (distance < 100) {
+  } else if (distance < 10) {
     return 'warning'
   } else {
     return 'safe'
@@ -63,7 +63,7 @@ function calculateRiskLevel(distance) {
 // Assuming sensor is at a fixed height above the riverbed
 // You need to configure this based on your actual installation
 function calculateDepth(distance) {
-  const sensorHeightAboveRiverbed = 500 // cm (5 meters) - ADJUST THIS
+  const sensorHeightAboveRiverbed = 27 // cm (5 meters) - ADJUST THIS
   const waterDepth = (sensorHeightAboveRiverbed - distance) / 100 // convert to meters
   return Math.max(0, waterDepth)
 }
@@ -110,6 +110,7 @@ function connectSerial() {
 
           // Store data
           dailyData.push(sensorData)
+          console.log(sensorData.timestamp)
 
           // Keep only last 24 hours of data
           const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)

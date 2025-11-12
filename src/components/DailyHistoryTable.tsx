@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Table,
@@ -7,16 +8,62 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { useFloodStore } from "@/store/useFloodStore"
+import { supabase } from "@/lib/supabase"
+
+interface DailyRecord {
+  date: string
+  final_distance: number
+  avg_distance: number
+  min_distance: number
+  max_distance: number
+}
 
 export function DailyHistoryTable() {
-  const dailyRecords = useFloodStore((state) => state.dailyRecords)
-  
+  const [records, setRecords] = useState<DailyRecord[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Cargar datos de Supabase
+  const loadData = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('daily_records')
+        .select('*')
+        .order('date', { ascending: false })
+        .limit(30)
+
+      if (error) throw error
+      setRecords(data || [])
+    } catch (error) {
+      console.error('Error al cargar datos:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Suscribirse a cambios en tiempo real
+  useEffect(() => {
+    loadData()
+
+    const channel = supabase
+      .channel('daily_records_changes')
+      .on('postgres_changes', 
+        { event: '*', schema: 'public', table: 'daily_records' },
+        () => loadData()
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [])
+
   return (
     <Card className="w-full">
       <CardHeader>
         <CardTitle>Historial Diario</CardTitle>
-        <CardDescription>Registro de distancias finales por día</CardDescription>
+        <CardDescription>
+          {loading ? "Cargando..." : "Registro de distancias finales por día"}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <Table>
@@ -30,22 +77,22 @@ export function DailyHistoryTable() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {dailyRecords.length === 0 ? (
+            {records.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center text-muted-foreground">
-                  No hay datos disponibles
+                  {loading ? "Cargando..." : "No hay datos disponibles"}
                 </TableCell>
               </TableRow>
             ) : (
-              dailyRecords.slice().reverse().map((record) => (
+              records.map((record) => (
                 <TableRow key={record.date}>
                   <TableCell className="font-medium">
                     {new Date(record.date).toLocaleDateString('es-ES')}
                   </TableCell>
-                  <TableCell>{record.finalDistance.toFixed(2)} cm</TableCell>
-                  <TableCell>{record.avgDistance.toFixed(2)} cm</TableCell>
-                  <TableCell>{record.minDistance.toFixed(2)} cm</TableCell>
-                  <TableCell>{record.maxDistance.toFixed(2)} cm</TableCell>
+                  <TableCell>{record.final_distance.toFixed(2)} cm</TableCell>
+                  <TableCell>{record.avg_distance.toFixed(2)} cm</TableCell>
+                  <TableCell>{record.min_distance.toFixed(2)} cm</TableCell>
+                  <TableCell>{record.max_distance.toFixed(2)} cm</TableCell>
                 </TableRow>
               ))
             )}

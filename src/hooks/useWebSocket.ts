@@ -14,7 +14,7 @@ export function useWebSocket() {
   
   useEffect(() => {
     // Connect to WebSocket server
-    socket = io('http://localhost:3001', {
+    socket = io('http://192.168.100.52:3001', {
       transports: ['websocket'],
       reconnection: true,
       reconnectionDelay: 1000,
