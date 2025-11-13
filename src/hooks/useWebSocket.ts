@@ -6,6 +6,7 @@ import type { WaterData, DailyRecord } from '@/store/useFloodStore'
 let socket: Socket | null = null
 
 export function useWebSocket() {
+  const serverUrl = useFloodStore((state) => state.serverUrl)
   const setCurrentData = useFloodStore((state) => state.setCurrentData)
   const setPreviousDayDistance = useFloodStore((state) => state.setPreviousDayDistance)
   const setIsConnected = useFloodStore((state) => state.setIsConnected)
@@ -13,8 +14,8 @@ export function useWebSocket() {
   const addRealtimeData = useFloodStore((state) => state.addRealtimeData)
   
   useEffect(() => {
-    // Connect to WebSocket server
-    socket = io('http://192.168.100.52:3001', {
+    // Connect to WebSocket server using configured URL
+    socket = io(serverUrl, {
       transports: ['websocket'],
       reconnection: true,
       reconnectionDelay: 1000,
@@ -63,5 +64,5 @@ export function useWebSocket() {
         socket = null
       }
     }
-  }, [setCurrentData, setPreviousDayDistance, setIsConnected, addDailyRecord, addRealtimeData])
+  }, [serverUrl, setCurrentData, setPreviousDayDistance, setIsConnected, addDailyRecord, addRealtimeData])
 }

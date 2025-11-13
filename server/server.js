@@ -9,12 +9,18 @@ const app = express()
 const httpServer = createServer(app)
 const io = new Server(httpServer, {
   cors: {
-    origin: "http://localhost:5173",
-    methods: ["GET", "POST"]
+    origin: "*", // Allow all origins for ngrok and deployed frontend
+    methods: ["GET", "POST"],
+    credentials: true
   }
 })
 
-app.use(cors())
+// Configure CORS to allow all origins (necessary for ngrok and Vercel)
+app.use(cors({
+  origin: "*",
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  credentials: true
+}))
 app.use(express.json())
 
 // Configuration

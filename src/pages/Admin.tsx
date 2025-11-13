@@ -11,14 +11,18 @@ export function Admin() {
   const navigate = useNavigate()
   const isAuthenticated = useFloodStore((state) => state.isAuthenticated)
   const isConnected = useFloodStore((state) => state.isConnected)
+  const serverUrl = useFloodStore((state) => state.serverUrl)
   const serialPort = useFloodStore((state) => state.serialPort)
   const serialBaudRate = useFloodStore((state) => state.serialBaudRate)
+  const setServerUrl = useFloodStore((state) => state.setServerUrl)
   const setSerialConfig = useFloodStore((state) => state.setSerialConfig)
   const setIsAuthenticated = useFloodStore((state) => state.setIsAuthenticated)
   
+  const [newServerUrl, setNewServerUrl] = useState(serverUrl)
   const [port, setPort] = useState(serialPort)
   const [baudRate, setBaudRate] = useState(serialBaudRate.toString())
   const [status, setStatus] = useState("")
+  const [serverUrlStatus, setServerUrlStatus] = useState("")
   const [availablePorts, setAvailablePorts] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState("")
@@ -36,7 +40,7 @@ export function Admin() {
   
   const loadAvailablePorts = async () => {
     try {
-      const response = await fetch('http://localhost:3001/api/serial/ports')
+      const response = await fetch(`${serverUrl}/api/serial/ports`)
       const data = await response.json()
       if (data.success) {
         setAvailablePorts(data.ports)
@@ -50,7 +54,7 @@ export function Admin() {
   
   const checkConnectionStatus = async () => {
     try {
-      const response = await fetch('http://localhost:3001/api/serial/status')
+      const response = await fetch(`${serverUrl}/api/serial/status`)
       const data = await response.json()
       if (data.connected) {
         setConnectionStatus(`Conectado a ${data.port}`)
@@ -79,7 +83,7 @@ export function Admin() {
     setConnectionStatus('Conectando...')
     
     try {
-      const response = await fetch('http://localhost:3001/api/serial/connect', {
+      const response = await fetch(`${serverUrl}/api/serial/connect`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -118,6 +122,28 @@ export function Admin() {
     setTimeout(() => setStatus(''), 2000)
   }
   
+  const handleSaveServerUrl = () => {
+    if (!newServerUrl) {
+      setServerUrlStatus('Por favor ingresa una URL válida')
+      return
+    }
+    
+    // Validate URL format
+    try {
+      new URL(newServerUrl)
+      setServerUrl(newServerUrl)
+      setServerUrlStatus('✓ URL del servidor guardada. Recargando conexión...')
+      
+      // Reload the page to reconnect with new URL
+      setTimeout(() => {
+        window.location.reload()
+      }, 1500)
+    } catch (error) {
+      setServerUrlStatus('✗ URL inválida. Usa formato: http://ejemplo.com:3001')
+      setTimeout(() => setServerUrlStatus(''), 5000)
+    }
+  }
+  
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -139,6 +165,53 @@ export function Admin() {
             </Button>
           </div>
         </div>
+        
+        {/* Server URL Configuration */}
+        <Card>
+          <CardHeader>
+            <CardTitle>🌐 Configuración del Servidor Backend</CardTitle>
+            <CardDescription>
+              Configura la URL del servidor donde está corriendo el backend con Arduino
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="serverUrl">URL del Servidor Backend</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="serverUrl"
+                  type="text"
+                  placeholder="http://localhost:3001 o https://tu-app.ngrok-free.app"
+                  value={newServerUrl}
+                  onChange={(e) => setNewServerUrl(e.target.value)}
+                  className="flex-1"
+                />
+                <Button onClick={handleSaveServerUrl}>
+                  Guardar
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                URL actual: <strong>{serverUrl}</strong>
+              </p>
+              <div className="bg-yellow-50 border border-yellow-200 rounded-md p-3 mt-2">
+                <p className="text-sm text-yellow-800">
+                  <strong>💡 Para usar ngrok:</strong> Copia la URL de ngrok (ej: https://abc123.ngrok-free.app) y pégala aquí.
+                  La página se recargará automáticamente al guardar.
+                </p>
+              </div>
+            </div>
+            
+            {serverUrlStatus && (
+              <div className={`px-4 py-3 rounded-md ${
+                serverUrlStatus.startsWith('✓') 
+                  ? 'bg-green-50 border border-green-200 text-green-700' 
+                  : 'bg-red-50 border border-red-200 text-red-700'
+              }`}>
+                {serverUrlStatus}
+              </div>
+            )}
+          </CardContent>
+        </Card>
         
         {/* Connection Status */}
         <Card>
