@@ -1,368 +1,461 @@
 import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Button } from "@/components/ui/button"
 import { useFloodStore } from "@/store/useFloodStore"
-import { Settings, LogOut, Wifi, WifiOff } from "lucide-react"
+import { Settings, LogOut, Wifi, WifiOff, Usb, AlertCircle, Activity, Save } from "lucide-react"
+import { connectArduino, disconnectArduino } from "@/services/arduinoSerial"
+import { supabase } from "@/lib/supabase"
 
 export function Admin() {
-  const navigate = useNavigate()
-  const isAuthenticated = useFloodStore((state) => state.isAuthenticated)
-  const isConnected = useFloodStore((state) => state.isConnected)
-  const serverUrl = useFloodStore((state) => state.serverUrl)
-  const serialPort = useFloodStore((state) => state.serialPort)
-  const serialBaudRate = useFloodStore((state) => state.serialBaudRate)
-  const setServerUrl = useFloodStore((state) => state.setServerUrl)
-  const setSerialConfig = useFloodStore((state) => state.setSerialConfig)
-  const setIsAuthenticated = useFloodStore((state) => state.setIsAuthenticated)
-  
-  const [newServerUrl, setNewServerUrl] = useState(serverUrl)
-  const [port, setPort] = useState(serialPort)
-  const [baudRate, setBaudRate] = useState(serialBaudRate.toString())
-  const [status, setStatus] = useState("")
-  const [serverUrlStatus, setServerUrlStatus] = useState("")
-  const [availablePorts, setAvailablePorts] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [connectionStatus, setConnectionStatus] = useState("")
-  
-  useEffect(() => {
-    if (!isAuthenticated) {
-      navigate("/login")
-    } else {
-      // Load available ports when component mounts
-      loadAvailablePorts()
-      // Check current connection status
-      checkConnectionStatus()
-    }
-  }, [isAuthenticated, navigate])
-  
-  const loadAvailablePorts = async () => {
-    try {
-      const response = await fetch(`${serverUrl}/api/serial/ports`)
-      const data = await response.json()
-      if (data.success) {
-        setAvailablePorts(data.ports)
-        console.log('Puertos disponibles:', data.ports)
-      }
-    } catch (error) {
-      console.error('Error al obtener puertos:', error)
-      setStatus('Error al obtener puertos disponibles')
-    }
-  }
-  
-  const checkConnectionStatus = async () => {
-    try {
-      const response = await fetch(`${serverUrl}/api/serial/status`)
-      const data = await response.json()
-      if (data.connected) {
-        setConnectionStatus(`Conectado a ${data.port}`)
-      } else {
-        setConnectionStatus('Desconectado')
-      }
-    } catch (error) {
-      console.error('Error al verificar estado:', error)
-    }
-  }
-  
-  const handleLogout = () => {
-    setIsAuthenticated(false)
-    navigate("/login")
-  }
-  
+    const navigate = useNavigate()
+    const isAuthenticated = useFloodStore((state) => state.isAuthenticated)
+    const isArduinoConnected = useFloodStore((state) => state.isArduinoConnected)
+    const currentData = useFloodStore((state) => state.currentData)
+    const systemConfig = useFloodStore((state) => state.systemConfig)
+    const setIsAuthenticated = useFloodStore((state) => state.setIsAuthenticated)
+    const setSystemConfig = useFloodStore((state) => state.setSystemConfig)
 
-  const handleConnect = async () => {
-    if (!port) {
-      setStatus('Por favor selecciona un puerto COM')
-      return
+    const [status, setStatus] = useState("")
+    const [isLoading, setIsLoading] = useState(false)
+    const [isSavingConfig, setIsSavingConfig] = useState(false)
+
+    // Estados para la configuración
+    const [sensorHeight, setSensorHeight] = useState(systemConfig.sensorHeightAboveRiverbed)
+    const [dangerThreshold, setDangerThreshold] = useState(systemConfig.dangerThreshold)
+    const [warningThreshold, setWarningThreshold] = useState(systemConfig.warningThreshold)
+    const [configId, setConfigId] = useState<string | null>(null)
+
+    useEffect(() => {
+        if (!isAuthenticated) {
+            navigate("/login")
+        }
+    }, [isAuthenticated, navigate])
+
+    // Cargar configuración de Supabase al montar
+    useEffect(() => {
+        loadConfigFromSupabase()
+    }, [])
+
+    const loadConfigFromSupabase = async () => {
+        try {
+            const { data, error } = await supabase
+                .from('system_config')
+                .select('*')
+                .single()
+
+            if (error) {
+                console.error('Error al cargar configuración:', error)
+                return
+            }
+
+            if (data) {
+                const config = {
+                    sensorHeightAboveRiverbed: data.sensor_height_above_riverbed,
+                    dangerThreshold: data.danger_threshold,
+                    warningThreshold: data.warning_threshold,
+                }
+                setSystemConfig(config)
+                setSensorHeight(data.sensor_height_above_riverbed)
+                setDangerThreshold(data.danger_threshold)
+                setWarningThreshold(data.warning_threshold)
+                setConfigId(data.id) // Guardar el ID UUID
+                console.log('✅ Configuración cargada desde Supabase:', config)
+            }
+        } catch (err) {
+            console.error('Error al cargar configuración:', err)
+        }
     }
-    
-    setIsLoading(true)
-    setStatus('Conectando al puerto serial...')
-    setConnectionStatus('Conectando...')
-    
-    try {
-      const response = await fetch(`${serverUrl}/api/serial/connect`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          port,
-          baudRate: parseInt(baudRate)
-        })
-      })
-      
-      const data = await response.json()
-      
-      if (data.success && data.connected) {
-        setStatus('✓ Conectado exitosamente al Arduino!')
-        setConnectionStatus(`Conectado a ${port}`)
-        setSerialConfig(port, parseInt(baudRate))
-      } else {
-        setStatus('⚠ Conexión iniciada. Verifica que el Arduino esté conectado.')
-        setConnectionStatus('Conectando...')
-        // Verificar de nuevo en 2 segundos
-        setTimeout(checkConnectionStatus, 2000)
-      }
-    } catch (error) {
-      console.error('Error al conectar:', error)
-      setStatus('✗ Error al conectar con el puerto serial')
-      setConnectionStatus('Error')
-    } finally {
-      setIsLoading(false)
-      setTimeout(() => setStatus(''), 5000)
+
+    const handleSaveConfig = async () => {
+        setIsSavingConfig(true)
+        try {
+            if (!configId) {
+                throw new Error('No se ha cargado la configuración. Recarga la página.')
+            }
+
+            const { error } = await supabase
+                .from('system_config')
+                .update({
+                    sensor_height_above_riverbed: sensorHeight,
+                    danger_threshold: dangerThreshold,
+                    warning_threshold: warningThreshold,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', configId) // Usar el UUID cargado
+
+            if (error) throw error
+
+            // Actualizar el store local
+            setSystemConfig({
+                sensorHeightAboveRiverbed: sensorHeight,
+                dangerThreshold,
+                warningThreshold,
+            })
+
+            setStatus('✅ Configuración guardada exitosamente en Supabase')
+            setTimeout(() => setStatus(''), 3000)
+        } catch (error: any) {
+            console.error('Error al guardar configuración:', error)
+            setStatus(`❌ Error al guardar: ${error.message}`)
+            setTimeout(() => setStatus(''), 5000)
+        } finally {
+            setIsSavingConfig(false)
+        }
     }
-  }
-  
-  const handleRefreshPorts = () => {
-    loadAvailablePorts()
-    setStatus('Puertos actualizados')
-    setTimeout(() => setStatus(''), 2000)
-  }
-  
-  const handleSaveServerUrl = () => {
-    if (!newServerUrl) {
-      setServerUrlStatus('Por favor ingresa una URL válida')
-      return
+
+    const handleLogout = () => {
+        // Desconectar Arduino si está conectado
+        if (isArduinoConnected) {
+            disconnectArduino()
+        }
+        setIsAuthenticated(false)
+        navigate("/login")
     }
-    
-    // Validate URL format
-    try {
-      new URL(newServerUrl)
-      setServerUrl(newServerUrl)
-      setServerUrlStatus('✓ URL del servidor guardada. Recargando conexión...')
-      
-      // Reload the page to reconnect with new URL
-      setTimeout(() => {
-        window.location.reload()
-      }, 1500)
-    } catch (error) {
-      setServerUrlStatus('✗ URL inválida. Usa formato: http://ejemplo.com:3001')
-      setTimeout(() => setServerUrlStatus(''), 5000)
+
+    const handleConnectArduino = async () => {
+        setIsLoading(true)
+        setStatus('Abriendo diálogo de selección de puerto...')
+
+        try {
+            const result = await connectArduino()
+
+            if (result.success) {
+                setStatus('✅ Arduino conectado exitosamente! Los datos se están guardando en Supabase.')
+            } else {
+                setStatus(`❌ ${result.message}`)
+            }
+        } catch (error: any) {
+            console.error('Error al conectar Arduino:', error)
+            setStatus(`❌ Error: ${error.message}`)
+        } finally {
+            setIsLoading(false)
+            setTimeout(() => setStatus(''), 10000)
+        }
     }
-  }
-  
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="bg-white rounded-lg shadow-md p-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Settings className="h-10 w-10 text-blue-600" />
-              <div>
-                <h1 className="text-3xl font-bold text-gray-900">
-                  Panel de Administración
-                </h1>
-                <p className="text-gray-600 mt-1">Configuración del sistema de monitoreo</p>
-              </div>
-            </div>
-            <Button onClick={handleLogout} variant="outline" className="flex items-center gap-2">
-              <LogOut className="h-4 w-4" />
-              Cerrar Sesión
-            </Button>
-          </div>
-        </div>
-        
-        {/* Server URL Configuration */}
-        <Card>
-          <CardHeader>
-            <CardTitle>🌐 Configuración del Servidor Backend</CardTitle>
-            <CardDescription>
-              Configura la URL del servidor donde está corriendo el backend con Arduino
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="serverUrl">URL del Servidor Backend</Label>
-              <div className="flex gap-2">
-                <Input
-                  id="serverUrl"
-                  type="text"
-                  placeholder="http://localhost:3001 o https://tu-app.ngrok-free.app"
-                  value={newServerUrl}
-                  onChange={(e) => setNewServerUrl(e.target.value)}
-                  className="flex-1"
-                />
-                <Button onClick={handleSaveServerUrl}>
-                  Guardar
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                URL actual: <strong>{serverUrl}</strong>
-              </p>
-              <div className="bg-yellow-50 border border-yellow-200 rounded-md p-3 mt-2">
-                <p className="text-sm text-yellow-800">
-                  <strong>💡 Para usar ngrok:</strong> Copia la URL de ngrok (ej: https://abc123.ngrok-free.app) y pégala aquí.
-                  La página se recargará automáticamente al guardar.
-                </p>
-              </div>
-            </div>
-            
-            {serverUrlStatus && (
-              <div className={`px-4 py-3 rounded-md ${
-                serverUrlStatus.startsWith('✓') 
-                  ? 'bg-green-50 border border-green-200 text-green-700' 
-                  : 'bg-red-50 border border-red-200 text-red-700'
-              }`}>
-                {serverUrlStatus}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        
-        {/* Connection Status */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>Estado de Conexión</CardTitle>
-                <CardDescription>Estado actual del sensor Arduino</CardDescription>
-              </div>
-              {isConnected ? (
-                <Wifi className="h-8 w-8 text-green-500" />
-              ) : (
-                <WifiOff className="h-8 w-8 text-red-500" />
-              )}
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className={`p-4 rounded-lg ${isConnected ? 'bg-green-50 border-2 border-green-200' : 'bg-red-50 border-2 border-red-200'}`}>
-              <p className={`text-lg font-semibold ${isConnected ? 'text-green-700' : 'text-red-700'}`}>
-                {isConnected ? '✓ Sensor conectado y recibiendo datos' : '✗ Sensor desconectado'}
-              </p>
-              {connectionStatus && (
-                <p className="text-sm mt-2 text-gray-600">
-                  {connectionStatus}
-                </p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-        
-        {/* Serial Configuration */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Configuración del Puerto Serial</CardTitle>
-            <CardDescription>
-              Configure la conexión con el Arduino Uno y el sensor ultrasónico
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="port">Puerto COM</Label>
-                  <Button 
-                    onClick={handleRefreshPorts} 
-                    variant="ghost" 
-                    size="sm"
-                    className="h-6 text-xs"
-                  >
-                    🔄 Actualizar
-                  </Button>
+
+    const handleDisconnectArduino = async () => {
+        try {
+            await disconnectArduino()
+            setStatus('Arduino desconectado')
+            setTimeout(() => setStatus(''), 3000)
+        } catch (error) {
+            console.error('Error al desconectar:', error)
+        }
+    }
+
+    return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
+            <div className="max-w-5xl mx-auto space-y-6">
+                {/* Header */}
+                <div className="bg-white rounded-lg shadow-md p-6">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                            <Settings className="h-10 w-10 text-blue-600" />
+                            <div>
+                                <h1 className="text-3xl font-bold text-gray-900">
+                                    Panel de Administración
+                                </h1>
+                                <p className="text-gray-600 mt-1">Configuración del sistema de monitoreo</p>
+                            </div>
+                        </div>
+                        <Button onClick={handleLogout} variant="outline" className="flex items-center gap-2">
+                            <LogOut className="h-4 w-4" />
+                            Cerrar Sesión
+                        </Button>
+                    </div>
                 </div>
-                {availablePorts.length > 0 ? (
-                  <select
-                    id="port"
-                    value={port}
-                    onChange={(e) => setPort(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="">Selecciona un puerto</option>
-                    {availablePorts.map((p) => (
-                      <option key={p.path} value={p.path}>
-                        {p.path} {p.manufacturer ? `- ${p.manufacturer}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <Input
-                    id="port"
-                    type="text"
-                    placeholder="COM3"
-                    value={port}
-                    onChange={(e) => setPort(e.target.value)}
-                  />
+
+                {/* Connection Status */}
+                <Card>
+                    <CardHeader>
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <CardTitle>Estado de Conexión del Arduino</CardTitle>
+                                <CardDescription>Estado actual del sensor ultrasónico</CardDescription>
+                            </div>
+                            {isArduinoConnected ? (
+                                <Wifi className="h-8 w-8 text-green-500 animate-pulse" />
+                            ) : (
+                                <WifiOff className="h-8 w-8 text-red-500" />
+                            )}
+                        </div>
+                    </CardHeader>
+                    <CardContent>
+                        <div className={`p-4 rounded-lg ${isArduinoConnected ? 'bg-green-50 border-2 border-green-200' : 'bg-red-50 border-2 border-red-200'}`}>
+                            <p className={`text-lg font-semibold ${isArduinoConnected ? 'text-green-700' : 'text-red-700'}`}>
+                                {isArduinoConnected ? '✅ Arduino conectado - Datos guardándose en Supabase' : '❌ Arduino desconectado'}
+                            </p>
+                            {isArduinoConnected && (
+                                <p className="text-sm mt-2 text-gray-600">
+                                    Los datos se están guardando automáticamente en tiempo real y cada 5 minutos en el historial.
+                                </p>
+                            )}
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Arduino Connection */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Usb className="h-6 w-6 text-blue-600" />
+                            Conexión con Arduino
+                        </CardTitle>
+                        <CardDescription>
+                            Conecta el sensor Arduino usando Web Serial API (Chrome, Edge, Opera)
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        {status && (
+                            <div className={`px-4 py-3 rounded-md ${status.includes('✅')
+                                ? 'bg-green-50 border border-green-200 text-green-700'
+                                : status.includes('❌')
+                                    ? 'bg-red-50 border border-red-200 text-red-700'
+                                    : 'bg-blue-50 border border-blue-200 text-blue-700'
+                                }`}>
+                                {status}
+                            </div>
+                        )}
+
+                        <div className="flex gap-4">
+                            {!isArduinoConnected ? (
+                                <Button
+                                    onClick={handleConnectArduino}
+                                    className="flex-1"
+                                    disabled={isLoading}
+                                    size="lg"
+                                >
+                                    {isLoading ? '⏳ Conectando...' : '🔌 Conectar Arduino'}
+                                </Button>
+                            ) : (
+                                <Button
+                                    onClick={handleDisconnectArduino}
+                                    variant="destructive"
+                                    className="flex-1"
+                                    size="lg"
+                                >
+                                    🔌 Desconectar Arduino
+                                </Button>
+                            )}
+                        </div>
+
+                        {/* Web Serial API Info */}
+                        <div className="bg-blue-50 border border-blue-200 rounded-md p-4">
+                            <div className="flex gap-2">
+                                <AlertCircle className="h-5 w-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                                <div className="text-sm text-blue-800 space-y-2">
+                                    <p><strong>💡 Conexión directa desde el navegador</strong></p>
+                                    <p>Esta aplicación usa Web Serial API para conectarse directamente al Arduino sin necesidad de un servidor backend.</p>
+                                    <ul className="list-disc list-inside ml-2 space-y-1">
+                                        <li>Funciona en Chrome, Edge y Opera</li>
+                                        <li>No requiere instalación adicional</li>
+                                        <li>Los datos se guardan automáticamente en Supabase</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Monitor de Datos en Tiempo Real */}
+                {isArduinoConnected && currentData && (
+                    <Card className="border-2 border-green-500">
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <Activity className="h-6 w-6 text-green-600 animate-pulse" />
+                                Monitor de Datos en Tiempo Real
+                            </CardTitle>
+                            <CardDescription>Última lectura recibida del Arduino</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                                    <p className="text-sm text-blue-600 font-semibold mb-1">Distancia al Agua</p>
+                                    <p className="text-3xl font-bold text-blue-900">{currentData.distance.toFixed(2)} <span className="text-lg">cm</span></p>
+                                    <p className="text-xs text-gray-500 mt-1">
+                                        {new Date(currentData.timestamp).toLocaleTimeString('es-ES')}
+                                    </p>
+                                </div>
+                                <div className="bg-cyan-50 border border-cyan-200 rounded-lg p-4">
+                                    <p className="text-sm text-cyan-600 font-semibold mb-1">Profundidad del Agua</p>
+                                    <p className="text-3xl font-bold text-cyan-900">{currentData.depth.toFixed(2)} <span className="text-lg">cm</span></p>
+                                    <p className="text-xs text-gray-500 mt-1">
+                                        Altura sensor: {systemConfig.sensorHeightAboveRiverbed} cm
+                                    </p>
+                                </div>
+                                <div className={`rounded-lg p-4 border-2 ${currentData.riskLevel === 'danger' ? 'bg-red-50 border-red-500' :
+                                    currentData.riskLevel === 'warning' ? 'bg-yellow-50 border-yellow-500' :
+                                        'bg-green-50 border-green-500'
+                                    }`}>
+                                    <p className="text-sm font-semibold mb-1 ${
+                                        currentData.riskLevel === 'danger' ? 'text-red-600' :
+                                        currentData.riskLevel === 'warning' ? 'text-yellow-600' :
+                                        'text-green-600'
+                                    }">Nivel de Riesgo</p>
+                                    <p className={`text-3xl font-bold ${currentData.riskLevel === 'danger' ? 'text-red-900' :
+                                        currentData.riskLevel === 'warning' ? 'text-yellow-900' :
+                                            'text-green-900'
+                                        }`}>
+                                        {currentData.riskLevel === 'danger' ? '⚠️ PELIGRO' :
+                                            currentData.riskLevel === 'warning' ? '⚠️ PRECAUCIÓN' :
+                                                '✅ SEGURO'}
+                                    </p>
+                                    <p className="text-xs text-gray-500 mt-1">
+                                        Actualización automática
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-md">
+                                <p className="text-sm text-green-800">
+                                    ✅ <strong>Datos guardándose correctamente</strong> - Cada lectura se guarda en Supabase.
+                                    Abre la consola del navegador (F12) para ver los logs detallados.
+                                </p>
+                            </div>
+                        </CardContent>
+                    </Card>
                 )}
-                <p className="text-xs text-muted-foreground">
-                  {availablePorts.length > 0 
-                    ? `${availablePorts.length} puerto(s) detectado(s)` 
-                    : 'No se detectaron puertos. Ingresa manualmente o actualiza.'}
-                </p>
-              </div>
-              
-              <div className="space-y-2">
-                <Label htmlFor="baudrate">Baud Rate</Label>
-                <Input
-                  id="baudrate"
-                  type="number"
-                  placeholder="9600"
-                  value={baudRate}
-                  onChange={(e) => setBaudRate(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Velocidad de comunicación (típicamente 9600)
-                </p>
-              </div>
+
+                {/* Panel de Configuración del Sistema */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Settings className="h-6 w-6 text-purple-600" />
+                            Configuración del Sistema
+                        </CardTitle>
+                        <CardDescription>
+                            Ajusta los parámetros del sensor y umbrales de riesgo (guardado en Supabase)
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        <div className="space-y-4">
+                            <div>
+                                <Label htmlFor="sensorHeight">Altura del Sensor sobre el Lecho del Río (cm)</Label>
+                                <Input
+                                    id="sensorHeight"
+                                    type="number"
+                                    value={sensorHeight}
+                                    onChange={(e) => setSensorHeight(Number(e.target.value))}
+                                    className="mt-1"
+                                    placeholder="Ej: 500"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Distancia desde el sensor hasta el fondo del río cuando está seco
+                                </p>
+                            </div>
+
+                            <div>
+                                <Label htmlFor="dangerThreshold">Umbral de Peligro (cm)</Label>
+                                <Input
+                                    id="dangerThreshold"
+                                    type="number"
+                                    value={dangerThreshold}
+                                    onChange={(e) => setDangerThreshold(Number(e.target.value))}
+                                    className="mt-1"
+                                    placeholder="Ej: 50"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Si la distancia es menor a este valor, se considera PELIGRO
+                                </p>
+                            </div>
+
+                            <div>
+                                <Label htmlFor="warningThreshold">Umbral de Precaución (cm)</Label>
+                                <Input
+                                    id="warningThreshold"
+                                    type="number"
+                                    value={warningThreshold}
+                                    onChange={(e) => setWarningThreshold(Number(e.target.value))}
+                                    className="mt-1"
+                                    placeholder="Ej: 100"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Si la distancia es menor a este valor (pero mayor al de peligro), se considera PRECAUCIÓN
+                                </p>
+                            </div>
+                        </div>
+
+                        <Button
+                            onClick={handleSaveConfig}
+                            disabled={isSavingConfig}
+                            className="w-full flex items-center justify-center gap-2"
+                            size="lg"
+                        >
+                            <Save className="h-5 w-5" />
+                            {isSavingConfig ? 'Guardando...' : 'Guardar Configuración en Supabase'}
+                        </Button>
+
+                        <div className="bg-purple-50 border border-purple-200 rounded-md p-3">
+                            <p className="text-xs text-purple-800">
+                                <strong>💡 Nota:</strong> Los cambios se aplicarán inmediatamente después de guardar.
+                                El Arduino usará esta configuración para calcular el nivel de riesgo.
+                            </p>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Instructions */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle>📋 Instrucciones de Uso</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <ol className="space-y-3 list-decimal list-inside text-sm text-gray-700">
+                            <li>Conecta el Arduino Uno a tu computadora mediante el cable USB</li>
+                            <li>Asegúrate de que el sensor HC-SR04 esté conectado correctamente al Arduino</li>
+                            <li>Haz clic en el botón "Conectar Arduino"</li>
+                            <li>Selecciona el puerto COM del Arduino en el diálogo que aparece</li>
+                            <li>Una vez conectado, los datos comenzarán a:
+                                <ul className="list-disc list-inside ml-6 mt-1">
+                                    <li>Mostrarse en el Dashboard público en tiempo real</li>
+                                    <li>Guardarse en Supabase cada vez que se recibe una lectura</li>
+                                    <li>Guardarse en el historial cada 5 minutos</li>
+                                </ul>
+                            </li>
+                            <li>La página pública actualiza los datos cada 2 segundos</li>
+                        </ol>
+
+                        <div className="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-md">
+                            <p className="text-sm text-yellow-800">
+                                <strong>⚠️ Nota importante:</strong> Mantén esta página abierta mientras quieras que se guarden los datos.
+                                Si cierras la página, la conexión con el Arduino se detendrá.
+                            </p>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Hardware Info */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle>🔌 Conexiones del Hardware</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="bg-gray-50 border border-gray-200 rounded-md p-4 font-mono text-sm">
+                            <p className="font-bold mb-2">Sensor HC-SR04 → Arduino Uno</p>
+                            <div className="space-y-1">
+                                <p>VCC  → 5V</p>
+                                <p>GND  → GND</p>
+                                <p>TRIG → Pin 9</p>
+                                <p>ECHO → Pin 10</p>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Quick Access */}
+                <div className="flex justify-center">
+                    <Button
+                        onClick={() => navigate("/")}
+                        variant="outline"
+                        size="lg"
+                        className="w-full md:w-auto"
+                    >
+                        📊 Ver Dashboard Público
+                    </Button>
+                </div>
             </div>
-            
-            {status && (
-              <div className="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-md">
-                {status}
-              </div>
-            )}
-            
-            <div className="flex gap-4">
-              <Button 
-                onClick={handleConnect} 
-                className="flex-1"
-                disabled={isLoading || !port}
-              >
-                {isLoading ? '⏳ Conectando...' : isConnected ? '✓ Reconectar' : '🔌 Conectar al Arduino'}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-        
-        {/* Instructions */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Instrucciones de Configuración</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ol className="space-y-3 list-decimal list-inside text-sm text-gray-700">
-              <li>Conecte el Arduino Uno a la computadora mediante el cable USB</li>
-              <li>Verifique el puerto COM asignado en el Administrador de Dispositivos de Windows</li>
-              <li>Ingrese el puerto COM correcto en el campo correspondiente (ej: COM3)</li>
-              <li>Verifique que el Baud Rate coincida con la configuración del Arduino (típicamente 9600)</li>
-              <li>Haga clic en "Guardar Configuración" y luego en "Conectar al Puerto Serial"</li>
-              <li>Una vez conectado, los datos comenzarán a mostrarse en el dashboard público</li>
-            </ol>
-            
-            <div className="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-md">
-              <p className="text-sm text-yellow-800 font-medium">
-                <strong>Nota:</strong> Para que la conexión serial funcione, debe iniciar el servidor backend
-                que se encarga de la comunicación con el Arduino.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-        
-        {/* Quick Access */}
-        <div className="flex justify-center">
-          <Button
-            onClick={() => navigate("/")}
-            variant="outline"
-            size="lg"
-            className="w-full md:w-auto"
-          >
-            Ver Dashboard Público
-          </Button>
         </div>
-      </div>
-    </div>
-  )
+    )
 }

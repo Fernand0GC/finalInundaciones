@@ -16,35 +16,45 @@ export interface DailyRecord {
   maxDistance: number
 }
 
+export interface HistoricalRecord {
+  id: string
+  distance: number
+  depth: number
+  riskLevel: 'safe' | 'warning' | 'danger'
+  timestamp: string
+}
+
+export interface SystemConfig {
+  sensorHeightAboveRiverbed: number
+  dangerThreshold: number
+  warningThreshold: number
+}
+
 interface FloodState {
   // Estado actual
   currentData: WaterData | null
   previousDayDistance: number | null
-  isConnected: boolean
-  
-  // Configuración del servidor
-  serverUrl: string
-  
-  // Configuración serial
-  serialPort: string
-  serialBaudRate: number
-  
+  isArduinoConnected: boolean
+
+  // Configuración del sistema
+  systemConfig: SystemConfig
+
   // Usuario
   isAuthenticated: boolean
-  
+
   // Historial
   dailyRecords: DailyRecord[]
-  realtimeHistory: WaterData[]
-  
+  historicalRecords: HistoricalRecord[]
+
   // Actions
   setCurrentData: (data: WaterData) => void
   setPreviousDayDistance: (distance: number) => void
-  setIsConnected: (status: boolean) => void
-  setServerUrl: (url: string) => void
-  setSerialConfig: (port: string, baudRate: number) => void
+  setIsArduinoConnected: (status: boolean) => void
+  setSystemConfig: (config: SystemConfig) => void
   setIsAuthenticated: (status: boolean) => void
-  addDailyRecord: (record: DailyRecord) => void
-  addRealtimeData: (data: WaterData) => void
+  setDailyRecords: (records: DailyRecord[]) => void
+  setHistoricalRecords: (records: HistoricalRecord[]) => void
+  addHistoricalRecord: (record: HistoricalRecord) => void
 }
 
 export const useFloodStore = create<FloodState>()(
@@ -52,33 +62,31 @@ export const useFloodStore = create<FloodState>()(
     (set) => ({
       currentData: null,
       previousDayDistance: null,
-      isConnected: false,
-      serverUrl: 'http://localhost:3001',
-      serialPort: 'COM3',
-      serialBaudRate: 9600,
+      isArduinoConnected: false,
+      systemConfig: {
+        sensorHeightAboveRiverbed: 500,
+        dangerThreshold: 50,
+        warningThreshold: 100,
+      },
       isAuthenticated: false,
       dailyRecords: [],
-      realtimeHistory: [],
-      
+      historicalRecords: [],
+
       setCurrentData: (data) => set({ currentData: data }),
       setPreviousDayDistance: (distance) => set({ previousDayDistance: distance }),
-      setIsConnected: (status) => set({ isConnected: status }),
-      setServerUrl: (url) => set({ serverUrl: url.replace(/\/$/, '') }), // Remove trailing slash
-      setSerialConfig: (port, baudRate) => set({ serialPort: port, serialBaudRate: baudRate }),
+      setIsArduinoConnected: (status) => set({ isArduinoConnected: status }),
+      setSystemConfig: (config) => set({ systemConfig: config }),
       setIsAuthenticated: (status) => set({ isAuthenticated: status }),
-      addDailyRecord: (record) => set((state) => ({ 
-        dailyRecords: [...state.dailyRecords, record] 
-      })),
-      addRealtimeData: (data) => set((state) => ({ 
-        realtimeHistory: [...state.realtimeHistory.slice(-100), data] // Keep last 100 records
+      setDailyRecords: (records) => set({ dailyRecords: records }),
+      setHistoricalRecords: (records) => set({ historicalRecords: records }),
+      addHistoricalRecord: (record) => set((state) => ({
+        historicalRecords: [...state.historicalRecords, record]
       })),
     }),
     {
       name: 'flood-control-storage',
-      partialize: (state) => ({ 
-        serverUrl: state.serverUrl,
-        serialPort: state.serialPort,
-        serialBaudRate: state.serialBaudRate,
+      partialize: (state) => ({
+        systemConfig: state.systemConfig,
       }),
     }
   )
